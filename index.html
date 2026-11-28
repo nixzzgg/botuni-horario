@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cargar horario</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+  :root {
+    --bg: var(--tg-theme-bg-color, #ffffff);
+    --text: var(--tg-theme-text-color, #1a1a1a);
+    --hint: var(--tg-theme-hint-color, #808080);
+    --btn: var(--tg-theme-button-color, #2481cc);
+    --btn-text: var(--tg-theme-button-text-color, #ffffff);
+    --field: var(--tg-theme-secondary-bg-color, #f2f2f5);
+    --err: #d93025;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 20px 16px; background: var(--bg); color: var(--text);
+    font: 16px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  p.hint { color: var(--hint); margin: 0 0 20px; font-size: 14px; }
+  label { display: block; font-size: 14px; margin-bottom: 6px; }
+  input {
+    width: 100%; padding: 12px; font-size: 18px; border: 0; border-radius: 10px;
+    background: var(--field); color: var(--text); margin-bottom: 20px;
+  }
+  #captcha { display: flex; justify-content: center; min-height: 80px; }
+  #msg { margin-top: 16px; font-size: 14px; text-align: center; min-height: 20px; }
+  #msg.err { color: var(--err); }
+</style>
+</head>
+<body>
+  <h1>📅 Cargar mi horario</h1>
+  <p class="hint">Poné tu CI y resolvé el captcha. El bot consulta la página de horarios y te lo guarda para todo el semestre.</p>
+
+  <label for="ci">Cédula de identidad</label>
+  <input id="ci" inputmode="numeric" autocomplete="off" placeholder="Solo números" maxlength="10">
+
+  <div id="captcha"></div>
+  <div id="msg"></div>
+
+<script>
+  const tg = window.Telegram && window.Telegram.WebApp;
+  const params = new URLSearchParams(location.search);
+  const sitekey = params.get("sitekey");
+  const ciInput = document.getElementById("ci");
+  const msg = document.getElementById("msg");
+  let token = null;
+
+  function show(text, isErr) {
+    msg.textContent = text;
+    msg.className = isErr ? "err" : "";
+  }
+
+  function ciValida() { return /^\d{5,10}$/.test(ciInput.value.trim()); }
+
+  function actualizarBoton() {
+    if (!tg) return;
+    if (token && ciValida()) tg.MainButton.setText("Enviar al bot").show().enable();
+    else tg.MainButton.hide();
+  }
+
+  function enviar() {
+    if (!ciValida()) { show("Revisá la CI: solo números (5 a 10 dígitos).", true); return; }
+    if (!token) { show("Primero resolvé el captcha.", true); return; }
+    // sendData cierra la mini app y le llega al bot como mensaje de servicio.
+    tg.sendData(JSON.stringify({ token: token, cif: ciInput.value.trim() }));
+  }
+
+  // Llamadas por el widget de hCaptcha (render explícito)
+  window.onCaptchaLoad = function () {
+    if (!sitekey) { show("Falta configurar la sitekey del captcha en el bot.", true); return; }
+    try {
+      hcaptcha.render("captcha", {
+        sitekey: sitekey,
+        theme: tg && tg.colorScheme === "dark" ? "dark" : "light",
+        callback: function (t) { token = t; show("✅ Captcha listo"); actualizarBoton(); if (ciValida()) enviar(); },
+        "expired-callback": function () { token = null; show("El captcha venció, resolvelo de nuevo.", true); actualizarBoton(); },
+        "error-callback": function (e) {
+          token = null;
+          show("El captcha falló (" + e + "). Si sigue pasando, usá la opción de pegar el token en el chat.", true);
+          actualizarBoton();
+        },
+      });
+    } catch (e) {
+      show("No se pudo mostrar el captcha: " + e.message, true);
+    }
+  };
+
+  if (params.get("ci")) ciInput.value = params.get("ci");
+  ciInput.addEventListener("input", function () {
+    ciInput.value = ciInput.value.replace(/\D/g, "");
+    actualizarBoton();
+  });
+
+  if (tg) {
+    tg.ready();
+    tg.expand();
+    tg.MainButton.onClick(enviar);
+  } else {
+    show("Abrí esta página desde el botón del bot en Telegram.", true);
+  }
+</script>
+<script src="https://js.hcaptcha.com/1/api.js?onload=onCaptchaLoad&render=explicit&hl=es" async defer></script>
+</body>
+</html>
